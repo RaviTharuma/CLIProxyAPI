@@ -974,7 +974,7 @@ func convertOpenAIResponsesRequestToClaude(ctx context.Context, modelName string
 	// rejected assistant prefill on models that disallow it.
 	messageBlocks = repairClaudeToolPairing(messageBlocks)
 	if !preserveEmptyThinkingBlocks {
-		messageBlocks = dropUnsupportedClaudeAssistantPrefill(modelName, messageBlocks)
+		messageBlocks = resolveUnsupportedClaudeAssistantPrefill(modelName, messageBlocks)
 	}
 	if problems := claudeMessageInvariantProblems(messageBlocks); len(problems) > 0 {
 		log.Warnf("responses->claude: message invariants violated after repair (model=%s): %s", modelName, strings.Join(problems, "; "))
@@ -1358,12 +1358,14 @@ func claudeBlocksAreAllText(blocks [][]byte) bool {
 	return true
 }
 
-// dropUnsupportedClaudeAssistantPrefill removes a trailing assistant message for
-// Claude model families that reject assistant message prefill (e.g., Fable,
-// Opus 5, Sonnet 4.6, Haiku 5.5), except when the message ends on a server-tool
+// resolveUnsupportedClaudeAssistantPrefill ends the conversation on a user turn
+// for Claude model families that reject assistant message prefill (e.g., Fable,
+// Opus 5, Sonnet 4.6, Haiku 5.5). A trailing assistant message with text stays in
+// context and is followed by a "Continue." user turn; one without text is
+// removed. The message is left alone when the message ends on a server-tool
 // block (server_tool_use or web_search_tool_result) from a pause_turn response
 // that the continuation must send back.
-func dropUnsupportedClaudeAssistantPrefill(modelName string, messages [][]byte) [][]byte {
+func resolveUnsupportedClaudeAssistantPrefill(modelName string, messages [][]byte) [][]byte {
 	if !claudeModelRejectsAssistantPrefill(modelName) || len(messages) == 0 {
 		return messages
 	}
@@ -1374,7 +1376,23 @@ func dropUnsupportedClaudeAssistantPrefill(modelName string, messages [][]byte) 
 	if claudeAssistantMessageEndsWithPausedServerTool(last) {
 		return messages
 	}
+	if claudeMessageHasText(last) {
+		return append(messages, []byte(`{"role":"user","content":[{"type":"text","text":"Continue."}]}`))
+	}
 	return messages[:len(messages)-1]
+}
+
+func claudeMessageHasText(message ojson.Result) bool {
+	content := message.Get("content")
+	if content.Type == ojson.String {
+		return strings.TrimSpace(content.String()) != ""
+	}
+	for _, part := range content.Array() {
+		if part.Get("type").String() == "text" && strings.TrimSpace(part.Get("text").String()) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func claudeAssistantMessageEndsWithPausedServerTool(message ojson.Result) bool {

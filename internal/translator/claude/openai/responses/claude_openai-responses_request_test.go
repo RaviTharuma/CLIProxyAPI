@@ -2122,7 +2122,7 @@ func TestConvertOpenAIResponsesRequestToClaude_DifferentUserContentWithSameSyste
 	}
 }
 
-func TestConvertOpenAIResponsesRequestToClaude_FableStripsTrailingAssistantPrefill(t *testing.T) {
+func TestConvertOpenAIResponsesRequestToClaude_FableContinuesTrailingAssistantPrefill(t *testing.T) {
 	raw := []byte(`{
 		"model": "claude-fable-5",
 		"input": [
@@ -2132,18 +2132,18 @@ func TestConvertOpenAIResponsesRequestToClaude_FableStripsTrailingAssistantPrefi
 	}`)
 	out, _ := ConvertOpenAIResponsesRequestToClaude("claude-fable-5", raw, false)
 	messages := ojson.GetBytesNoCopy(out, "messages").Array()
-	if len(messages) != 1 {
-		t.Fatalf("expected 1 message after stripping trailing assistant prefill, got %d: %s", len(messages), string(out))
+	if len(messages) != 3 {
+		t.Fatalf("expected user, assistant and continue turns, got %d: %s", len(messages), string(out))
 	}
-	if got := messages[0].Get("role").String(); got != "user" {
+	if got := messages[2].Get("role").String(); got != "user" {
 		t.Fatalf("expected final message role = %q, got %q", "user", got)
 	}
-	if got := messages[0].Get("content").String(); got != "hello" {
-		t.Fatalf("expected content = %q, got %q", "hello", got)
+	if got := messages[1].Get("content").String(); got != "progress update" {
+		t.Fatalf("expected content = %q, got %q", "progress update", got)
 	}
 }
 
-func TestConvertOpenAIResponsesRequestToClaude_FableOnlyAssistantMessageYieldsFallbackUser(t *testing.T) {
+func TestConvertOpenAIResponsesRequestToClaude_FableOnlyAssistantMessageGetsUserTurn(t *testing.T) {
 	raw := []byte(`{
 		"model": "claude-fable-5",
 		"input": [
@@ -2152,15 +2152,15 @@ func TestConvertOpenAIResponsesRequestToClaude_FableOnlyAssistantMessageYieldsFa
 	}`)
 	out, _ := ConvertOpenAIResponsesRequestToClaude("claude-fable-5", raw, false)
 	messages := ojson.GetBytesNoCopy(out, "messages").Array()
-	if len(messages) != 1 {
-		t.Fatalf("expected 1 fallback user message, got %d: %s", len(messages), string(out))
+	if len(messages) != 2 {
+		t.Fatalf("expected assistant and continue turns, got %d: %s", len(messages), string(out))
 	}
-	if got := messages[0].Get("role").String(); got != "user" {
+	if got := messages[1].Get("role").String(); got != "user" {
 		t.Fatalf("expected role = user, got %q", got)
 	}
 }
 
-func TestConvertOpenAIResponsesRequestToClaude_UnsupportedPrefillModelsStripTrailingAssistant(t *testing.T) {
+func TestConvertOpenAIResponsesRequestToClaude_UnsupportedPrefillModelsContinueTrailingAssistant(t *testing.T) {
 	unsupportedModels := []string{
 		"claude-fable-5",
 		"claude-opus-5",
@@ -2194,14 +2194,14 @@ func TestConvertOpenAIResponsesRequestToClaude_UnsupportedPrefillModelsStripTrai
 			}`, model))
 			out, _ := ConvertOpenAIResponsesRequestToClaude(model, raw, false)
 			messages := ojson.GetBytesNoCopy(out, "messages").Array()
-			if len(messages) != 1 {
-				t.Fatalf("expected 1 message after stripping trailing assistant prefill for model %s, got %d: %s", model, len(messages), string(out))
+			if len(messages) != 3 {
+				t.Fatalf("expected user, assistant and continue turns for model %s, got %d: %s", model, len(messages), string(out))
 			}
-			if got := messages[0].Get("role").String(); got != "user" {
+			if got := messages[2].Get("role").String(); got != "user" {
 				t.Fatalf("expected final message role = %q, got %q", "user", got)
 			}
-			if got := messages[0].Get("content").String(); got != "hello" {
-				t.Fatalf("expected content = %q, got %q", "hello", got)
+			if got := messages[1].Get("content").String(); got != "progress update" {
+				t.Fatalf("expected content = %q, got %q", "progress update", got)
 			}
 		})
 	}
