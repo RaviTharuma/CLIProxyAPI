@@ -1,10 +1,10 @@
 name: fork-image
 
-# Builds the pinned release plus the commits on this branch for GHCR.
+# Builds an immutable fork tag (upstream release plus the commits on this branch) for GHCR.
 # Consumers pin the digest printed in the job summary.
 on:
   push:
-    branches: [deploy-v8.1.37-trailing-assistant]
+    tags: ["fork-v*"]
 
 permissions:
   contents: read
@@ -12,7 +12,7 @@ permissions:
 
 env:
   IMAGE: ghcr.io/ravitharuma/cliproxyapi
-  VERSION: v8.1.37-trailing-assistant
+  VERSION: ${{ github.ref_name }}
 
 jobs:
   build:
@@ -47,5 +47,5 @@ jobs:
             VERSION=${{ env.VERSION }}
             COMMIT=${{ env.COMMIT }}
             BUILD_DATE=${{ env.BUILD_DATE }}
-          tags: ${{ env.IMAGE }}:${{ env.VERSION }}-${{ github.sha }}
-      - run: echo "${IMAGE}:${VERSION}-${GITHUB_SHA}@${{ steps.push.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
+          tags: ${{ env.IMAGE }}:${{ env.VERSION }}
+      - run: echo "${IMAGE}:${VERSION}@${{ steps.push.outputs.digest }}" >> "$GITHUB_STEP_SUMMARY"
