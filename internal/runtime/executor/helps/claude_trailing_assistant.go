@@ -16,88 +16,76 @@ const claudeContinueTurn = `{"role":"user","content":[{"type":"text","text":"Con
 // assistant turn acceptable to Anthropic on every request path (Chat
 // Completions, native Messages, Responses, count_tokens):
 //
-//   - Models that reject assistant prefill (Fable, Opus/Sonnet 4.6+, every 5.x
-//     family) get a "Continue." user turn appended when the assistant turn has
-//     text or thinking, and the turn is dropped when it is only whitespace.
-//   - Models that still accept prefill keep it, with trailing whitespace trimmed
-//     from the final text block ("final assistant content cannot end with
-//     trailing whitespace").
+//   - Blank text blocks at the end of the turn are removed. Models that reject
+//     assistant prefill (Fable, Opus/Sonnet 4.6+, every 5.x family) also lose
+//     dangling thinking blocks there, because no assistant turn may end on one.
+//   - Those models then get a "Continue." user turn when visible text is left.
+//     Other models keep the prefill without trailing whitespace.
 //
 // A turn that ends on a tool or server-tool block (for example a pause_turn
 // continuation) is left untouched.
-func FinalizeClaudeTrailingAssistantDoc(doc *ojson.Doc) bool {
+func FinalizeClaudeTrailingAssistantDoc(doc *ojson.Doc) {
 	if doc == nil {
-		return false
+		return
 	}
 	model := doc.Get("model").String()
-	if !isClaudeModelName(model) {
-		return false
+	count := int(doc.Get("messages.#").Int())
+	if count == 0 || !isClaudeModelName(model) {
+		return
 	}
-	messages := doc.Get("messages").Array()
-	if len(messages) == 0 {
-		return false
-	}
-	lastIndex := len(messages) - 1
-	last := messages[lastIndex]
+	lastPath := "messages." + strconv.Itoa(count-1)
+	last := doc.Get(lastPath)
 	if !strings.EqualFold(strings.TrimSpace(last.Get("role").String()), "assistant") {
-		return false
+		return
 	}
-	lastPath := "messages." + strconv.Itoa(lastIndex)
-	content := last.Get("content")
 	rejectsPrefill := ClaudeModelRejectsAssistantPrefill(model)
+	content := last.Get("content")
 
-	if content.Type == ojson.String {
-		text := content.String()
-		trimmed := strings.TrimRightFunc(text, unicode.IsSpace)
-		switch {
-		case strings.TrimSpace(text) == "":
-			return doc.Delete(lastPath) == nil
-		case rejectsPrefill:
-			return doc.SetRaw("messages.-1", claudeContinueTurn) == nil
-		case trimmed != text:
-			return doc.Set(lastPath+".content", trimmed) == nil
+	textPath := lastPath + ".content"
+	text := content.String()
+	if content.IsArray() {
+		parts := content.Array()
+		end := len(parts)
+		for end > 0 && isDanglingClaudeBlock(parts[end-1], rejectsPrefill) {
+			end--
 		}
-		return false
-	}
-	if !content.IsArray() {
-		return false
-	}
-	parts := content.Array()
-	if len(parts) == 0 {
-		if rejectsPrefill {
-			return doc.Delete(lastPath) == nil
-		}
-		return false
-	}
-	lastPartType := parts[len(parts)-1].Get("type").String()
-	if lastPartType != "text" && lastPartType != "thinking" && lastPartType != "redacted_thinking" {
-		return false
-	}
-	if rejectsPrefill {
-		for _, part := range parts {
-			partType := part.Get("type").String()
-			if partType != "text" || strings.TrimSpace(part.Get("text").String()) != "" {
-				return doc.SetRaw("messages.-1", claudeContinueTurn) == nil
+		if end > 0 {
+			for i := len(parts) - 1; i >= end; i-- {
+				_ = doc.Delete(lastPath + ".content." + strconv.Itoa(i))
 			}
+			if parts[end-1].Get("type").String() != "text" {
+				return
+			}
+			textPath += "." + strconv.Itoa(end-1) + ".text"
+			text = parts[end-1].Get("text").String()
+		} else {
+			text = ""
 		}
-		return doc.Delete(lastPath) == nil
+	} else if content.Type != ojson.String {
+		return
 	}
-	if lastPartType != "text" {
-		return false
-	}
-	textPath := lastPath + ".content." + strconv.Itoa(len(parts)-1) + ".text"
-	text := parts[len(parts)-1].Get("text").String()
+
 	trimmed := strings.TrimRightFunc(text, unicode.IsSpace)
-	if trimmed == text {
-		return false
+	switch {
+	case trimmed == "" && count == 1:
+		_ = doc.SetRaw(lastPath, claudeContinueTurn)
+	case trimmed == "":
+		_ = doc.Delete(lastPath)
+	case rejectsPrefill:
+		_ = doc.SetRaw("messages.-1", claudeContinueTurn)
+	case trimmed != text:
+		_ = doc.Set(textPath, trimmed)
 	}
-	if trimmed != "" {
-		return doc.Set(textPath, trimmed) == nil
+}
+
+func isDanglingClaudeBlock(part ojson.Result, rejectsPrefill bool) bool {
+	switch part.Get("type").String() {
+	case "text":
+		return strings.TrimSpace(part.Get("text").String()) == ""
+	case "thinking", "redacted_thinking":
+		return rejectsPrefill
 	}
-	if len(parts) == 1 {
-		return doc.Delete(lastPath) == nil
-	}
-	return doc.Delete(lastPath+".content."+strconv.Itoa(len(parts)-1)) == nil
+	return false
 }
 
 func isClaudeModelName(model string) bool {
