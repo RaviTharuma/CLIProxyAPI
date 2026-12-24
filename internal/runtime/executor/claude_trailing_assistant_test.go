@@ -20,6 +20,7 @@ func TestClaudeExecutor_TrailingAssistantReachesUpstreamValid(t *testing.T) {
 	const nativePrefill = `{"model":"%s","max_tokens":64,"messages":[{"role":"user","content":[{"type":"text","text":"Say the word blue."}]},{"role":"assistant","content":[{"type":"text","text":"The word is   \n"}]}]}`
 	const nativePausedServerTool = `{"model":"%s","max_tokens":64,"messages":[{"role":"user","content":"Find news."},{"role":"assistant","content":[{"type":"server_tool_use","id":"srvtoolu_01","name":"web_search","input":{"query":"news"}}]}]}`
 	const chatWhitespaceOnly = `{"model":"%s","max_tokens":64,"messages":[{"role":"user","content":"Say the word blue."},{"role":"assistant","content":" "}]}`
+	const responsesPrefill = `{"model":"%s","max_output_tokens":64,"input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"Say the word blue."}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The word is"}]}]}`
 	const nativeUnansweredToolUse = `{"model":"%s","max_tokens":64,"messages":[{"role":"user","content":"Look it up."},{"role":"assistant","content":[{"type":"text","text":"Looking."},{"type":"tool_use","id":"toolu_01","name":"lookup","input":{}}]}]}`
 	const nativeOnlyAssistant = `{"model":"%s","max_tokens":64,"messages":[{"role":"assistant","content":"Hello"}]}`
 
@@ -39,6 +40,8 @@ func TestClaudeExecutor_TrailingAssistantReachesUpstreamValid(t *testing.T) {
 		{name: "native prefill on haiku 5.5 is answered with continue", model: "claude-haiku-5-5", body: nativePrefill, from: sdktranslator.FormatClaude, wantMessages: 3, wantLastRole: "user", wantLastText: "Continue."},
 		{name: "chat prefill on haiku 4.5 keeps the prefill without trailing whitespace", model: "claude-haiku-4-5-20251001", body: chatPrefill, from: sdktranslator.FormatOpenAI, wantMessages: 2, wantLastRole: "assistant", wantLastText: "The word is"},
 		{name: "native prefill on opus 4.5 keeps the prefill without trailing whitespace", model: "claude-opus-4-5-20251101", body: nativePrefill, from: sdktranslator.FormatClaude, wantMessages: 2, wantLastRole: "assistant", wantLastText: "The word is"},
+		{name: "responses prefill on opus 5.6 is answered with continue", model: "claude-opus-5-6", body: responsesPrefill, from: sdktranslator.FormatOpenAIResponse, wantMessages: 3, wantLastRole: "user", wantLastText: "Continue."},
+		{name: "responses prefill on opus 4.8 is answered with continue", model: "claude-opus-4-8", body: responsesPrefill, from: sdktranslator.FormatOpenAIResponse, wantMessages: 3, wantLastRole: "user", wantLastText: "Continue."},
 		{name: "unanswered tool call is left untouched", model: "claude-opus-5-6", body: nativeUnansweredToolUse, from: sdktranslator.FormatClaude, wantMessages: 2, wantLastRole: "assistant"},
 		{name: "paused server tool turn is sent back", model: "claude-opus-5-6", body: nativePausedServerTool, from: sdktranslator.FormatClaude, wantMessages: 2, wantLastRole: "assistant"},
 		{name: "whitespace-only prefill on opus 5.6 is dropped", model: "claude-opus-5-6", body: chatWhitespaceOnly, from: sdktranslator.FormatOpenAI, wantMessages: 1, wantLastRole: "user"},

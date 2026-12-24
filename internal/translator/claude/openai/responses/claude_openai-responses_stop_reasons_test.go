@@ -403,7 +403,7 @@ func TestContextWindowExceededNonStreamIsIncompleteMaxOutputTokens(t *testing.T)
 	}
 }
 
-func TestPrefillRejectingModelStillDropsCompletedThinkingPlusTextTrailingAssistant(t *testing.T) {
+func TestPrefillRejectingModelContinuesCompletedThinkingPlusTextTrailingAssistant(t *testing.T) {
 	signature := mustTestSignature(t)
 	raw := []byte(fmt.Sprintf(`{
 		"model": "claude-sonnet-4-6",
@@ -418,8 +418,8 @@ func TestPrefillRejectingModelStillDropsCompletedThinkingPlusTextTrailingAssista
 		t.Fatal(errTranslate)
 	}
 	messages := ojson.GetBytesNoCopy(out, "messages").Array()
-	if len(messages) != 1 || messages[0].Get("role").String() != "user" {
-		t.Fatalf("expected trailing thinking+text assistant message to be stripped on claude-sonnet-4-6, got %d messages: %s", len(messages), out)
+	if len(messages) != 3 || messages[1].Get("content.1.text").String() != "prefill text" || messages[2].Get("role").String() != "user" {
+		t.Fatalf("expected trailing thinking+text assistant message to be kept and continued on claude-sonnet-4-6, got %d messages: %s", len(messages), out)
 	}
 }
 
